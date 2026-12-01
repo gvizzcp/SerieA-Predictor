@@ -12,14 +12,14 @@
     "senza_pesi": {
       "xi": 0.0,
       "prior": 5,
-      "accuratezza": 0.526984126984127,
-      "logloss": 0.9804297860909029
+      "accuratezza": 0.5275590551181102,
+      "logloss": 0.9792453401622553
     },
     "con_pesi": {
       "xi": 0.003,
       "prior": 2,
-      "accuratezza": 0.5357142857142857,
-      "logloss": 0.9771930662344264
+      "accuratezza": 0.537007874015748,
+      "logloss": 0.975508160866914
     }
   }
 }
