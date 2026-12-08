@@ -94,6 +94,22 @@ def valuta(ris, inizio, fine="2100-01-01"):
     return acc, logloss
 
 
+def numero_giornata(corrente):
+    """Giornata raggiunta: numero di partite giocate più frequente tra le squadre (moda).
+
+    Con recuperi in sospeso o anticipi le squadre non hanno tutte lo stesso numero di
+    partite: in quel caso stampa un avviso con quelle diverse dalla moda. A parità di
+    frequenza vince il numero più alto.
+    """
+    partite = pd.concat([corrente["HomeTeam"], corrente["AwayTeam"]]).value_counts()
+    g = int(partite.mode().max())
+    diverse = partite[partite != g].sort_index()
+    if len(diverse):
+        elenco = ", ".join(f"{s} {n}" for s, n in diverse.items())
+        print(f"ATTENZIONE: giornata {g}, ma non tutte le squadre hanno giocato {g} partite: {elenco}")
+    return g
+
+
 def _intensita(forze, mc, mt, restanti):
     lam = np.array([mc * forze.at[c, "att"] * forze.at[t, "dif"] for c, t in restanti])
     mu = np.array([mt * forze.at[t, "att"] * forze.at[c, "dif"] for c, t in restanti])
