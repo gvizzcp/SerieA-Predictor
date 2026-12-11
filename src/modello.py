@@ -15,11 +15,29 @@ from scipy.stats import poisson
 NEOPROMOSSA = (1.0, 1.0)
 
 
-def carica_dati(cartella_raw):
-    """Tutte le stagioni di cartella_raw/seriea_*.csv, ordinate per data."""
+COLONNE_BASE = ["Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"]
+
+
+def carica_dati(cartella_raw, colonne_extra=()):
+    """Tutte le stagioni di cartella_raw/seriea_*.csv, ordinate per data.
+
+    Legge solo le colonne base (più Season, dal nome del file) e quelle in colonne_extra (per
+    esempio le quote B365H, B365D, B365A, AvgH, AvgD, AvgA): una colonna extra che manca in una
+    stagione resta NaN. Le righe senza una delle colonne base vengono scartate.
+    """
     files = sorted(Path(cartella_raw).glob("seriea_*.csv"))
-    df = pd.concat([pd.read_csv(f).assign(Season=f.stem[-4:]) for f in files], ignore_index=True)
-    df = df[["Season", "Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "FTR"]].dropna()
+    colonne = COLONNE_BASE + [c for c in colonne_extra if c not in COLONNE_BASE]
+    parti = []
+    for f in files:
+        parte = pd.read_csv(f, usecols=lambda c: c in colonne)
+        mancanti = [c for c in COLONNE_BASE if c not in parte.columns]
+        if mancanti:
+            raise ValueError(f"{f.name}: mancano le colonne {mancanti}")
+        parte = parte.reindex(columns=colonne)   # colonne extra assenti -> NaN
+        parte.insert(0, "Season", f.stem[-4:])
+        parti.append(parte)
+    df = pd.concat(parti, ignore_index=True)
+    df = df.dropna(subset=["Season"] + COLONNE_BASE)
     df[["FTHG", "FTAG"]] = df[["FTHG", "FTAG"]].astype(int)
     df["Date"] = pd.to_datetime(df["Date"], dayfirst=True, format="mixed")
     df = df.sort_values("Date").reset_index(drop=True)
