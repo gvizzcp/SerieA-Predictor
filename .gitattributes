@@ -1,0 +1,3 @@
+# I CSV sono testo: nel repository sempre con fine riga LF, anche se football-data li invia con CRLF
+# (su Linux, per esempio in GitHub Actions, il file scaricato non risulta modificato).
+*.csv text
