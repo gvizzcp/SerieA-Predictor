@@ -116,13 +116,33 @@ def _intensita(forze, mc, mt, restanti):
     return lam, mu
 
 
+def giornate_rimanenti(n_giocate):
+    """Giornate ancora da giocare in un campionato a 20 squadre (10 partite per giornata)."""
+    return 38 - n_giocate / 10
+
+
+def fattori_drift(rng, sigma, R, N, n_squadre):
+    """Fattori moltiplicativi (N x squadre) per attacco e difesa: forze che cambiano nel resto
+    della stagione. Scarto costante d ~ Normale(0, tau²) con tau² = sigma² · R / 3 (varianza
+    della media di una passeggiata casuale di R passi con incremento sigma² per giornata);
+    il fattore è exp(d − tau²/2), che ha media 1 (i gol medi non cambiano)."""
+    tau2 = sigma ** 2 * R / 3
+    z = rng.standard_normal(size=(2, N, n_squadre))
+    f = np.exp(np.sqrt(tau2) * z - tau2 / 2)
+    return f[0], f[1]
+
+
 def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, seed=42,
-                      xi_range=(0.002, 0.003, 0.004), con_punti=False):
+                      xi_range=(0.002, 0.003, 0.004), con_punti=False, sigma=0.0):
     """Monte Carlo della classifica finale di `stagione` dopo le prime `n_giocate` partite.
 
     Training: 3 stagioni precedenti + le prime n_giocate partite di `stagione` (ordine per data).
     modo: "fisso" (forze stimate una volta), "bootstrap" (B ricampionamenti delle partite di
-    training) o "bootstrap_xi" (come bootstrap, con xi estratto a caso da xi_range).
+    training), "bootstrap_xi" (come bootstrap, con xi estratto a caso da xi_range) o
+    "bootstrap_xi_drift" (come bootstrap_xi, più uno scarto casuale di attacco e difesa per
+    squadra e per simulazione, vedi fattori_drift; sigma = deviazione standard per giornata).
+    Gli scarti vengono da un generatore separato (seed, 1): il flusso principale (bootstrap, xi,
+    gol) non cambia, e con sigma=0 il risultato è identico a bootstrap_xi.
     Spareggi: punti, poi differenza reti, poi sorteggio.
 
     Restituisce (tabella, posizioni): tabella con punti_ora, punti_finali, scudetto, top4,
@@ -163,17 +183,28 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
         lam, mu = _intensita(forze_complete(forze), mc, mt, restanti)
         gc = rng.poisson(lam, size=(N, len(restanti)))
         gt = rng.poisson(mu, size=(N, len(restanti)))
-    elif modo in ("bootstrap", "bootstrap_xi"):
+    elif modo in ("bootstrap", "bootstrap_xi", "bootstrap_xi_drift"):
         assert N % B == 0, "N deve essere multiplo di B"
+        drift = modo == "bootstrap_xi_drift" and sigma > 0   # con sigma=0 nessuno scarto: = bootstrap_xi
+        if drift:
+            f_att, f_dif = fattori_drift(np.random.default_rng([seed, 1]), sigma,
+                                         giornate_rimanenti(n_giocate), N, len(squadre))
+            ic = np.array([idx[c] for c, _ in restanti])
+            it = np.array([idx[t] for _, t in restanti])
         oggi = train["Date"].max()
+        k = N // B
         blocchi_c, blocchi_t = [], []
         for b in range(B):
             campione = train.iloc[rng.choice(len(train), size=len(train), replace=True)]
-            xi_b = rng.choice(xi_range) if modo == "bootstrap_xi" else xi
+            xi_b = rng.choice(xi_range) if modo != "bootstrap" else xi
             forze_b, mc_b, mt_b = stima_forze(campione, prior, xi_b, oggi=oggi)
             lam_b, mu_b = _intensita(forze_complete(forze_b), mc_b, mt_b, restanti)
-            blocchi_c.append(rng.poisson(lam_b, size=(N // B, len(restanti))))
-            blocchi_t.append(rng.poisson(mu_b, size=(N // B, len(restanti))))
+            if drift:   # matrici k x partite: lam[n, j] = lam_b[j] · att'(casa) · dif'(trasferta)
+                fa, fd = f_att[b * k:(b + 1) * k], f_dif[b * k:(b + 1) * k]
+                lam_b = lam_b * fa[:, ic] * fd[:, it]
+                mu_b = mu_b * fa[:, it] * fd[:, ic]
+            blocchi_c.append(rng.poisson(lam_b, size=(k, len(restanti))))
+            blocchi_t.append(rng.poisson(mu_b, size=(k, len(restanti))))
         gc = np.concatenate(blocchi_c)
         gt = np.concatenate(blocchi_t)
     else:
