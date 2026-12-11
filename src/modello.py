@@ -1,7 +1,8 @@
 """Modello di Poisson per la Serie A: stima delle forze, previsioni walk-forward,
 valutazione e simulazione Monte Carlo della classifica finale.
 
-Usato da notebooks/03_poisson.ipynb, 03b_tuning_pesi.ipynb e 03c_backtest_classifica.ipynb.
+Usato da notebooks/03_poisson.ipynb, 03b_tuning_pesi.ipynb, 03c_backtest_classifica.ipynb e
+03d_backtest_drift.ipynb.
 """
 from pathlib import Path
 
