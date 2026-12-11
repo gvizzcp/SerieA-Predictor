@@ -4,6 +4,8 @@ valutazione e simulazione Monte Carlo della classifica finale.
 Usato da notebooks/03_poisson.ipynb, 03b_tuning_pesi.ipynb, 03c_backtest_classifica.ipynb e
 03d_backtest_drift.ipynb.
 """
+import json
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -104,11 +106,77 @@ def numero_giornata(corrente):
     """
     partite = pd.concat([corrente["HomeTeam"], corrente["AwayTeam"]]).value_counts()
     g = int(partite.mode().max())
-    diverse = partite[partite != g].sort_index()
-    if len(diverse):
+    diverse = squadre_fuori_giornata(corrente, g)
+    if diverse:
         elenco = ", ".join(f"{s} {n}" for s, n in diverse.items())
         print(f"ATTENZIONE: giornata {g}, ma non tutte le squadre hanno giocato {g} partite: {elenco}")
     return g
+
+
+def squadre_fuori_giornata(corrente, g):
+    """{squadra: partite giocate} per le squadre che non hanno giocato esattamente g partite."""
+    partite = pd.concat([corrente["HomeTeam"], corrente["AwayTeam"]]).value_counts()
+    diverse = partite[partite != g].sort_index()
+    return {s: int(n) for s, n in diverse.items()}
+
+
+SUFFISSI_MODO = {"fisso": "", "bootstrap": "_boot", "bootstrap_xi": "_bootxi",
+                 "bootstrap_xi_drift": "_bootxi_drift"}
+
+
+def suffisso_modo(xi, modo):
+    """Suffisso del file di previsione: "_pesi" se ci sono pesi temporali, più quello del modo."""
+    return ("_pesi" if xi > 0 else "") + SUFFISSI_MODO[modo]
+
+
+def leggi_parametri(file):
+    """xi e prior da parametri.json (scritto da 03b_tuning_pesi). Se il file manca: xi=0,
+    prior=5 (nessun peso temporale) con un avviso. Restituisce (parametri, messaggio)."""
+    file = Path(file)
+    if file.exists():
+        par = json.loads(file.read_text(encoding="utf-8"))
+        par = {**par, "xi": float(par["xi"])}
+        return par, f"Parametri da {file}: xi={par['xi']}, prior={par['prior']}"
+    par = {"xi": 0.0, "prior": 5}
+    return par, f"ATTENZIONE: {file} non trovato, uso xi={par['xi']}, prior={par['prior']} (nessun peso temporale)"
+
+
+def previsione_corrente(df, parametri, modo="bootstrap_xi", B=1000, N=20000, seed=42,
+                        xi_range=(0.002, 0.003, 0.004), sigma=0.0, con_punti=False):
+    """Previsione della classifica finale dell'ultima stagione nei dati, con tutte le sue
+    partite giocate (training: 3 stagioni precedenti + partite giocate, vedi simula_classifica).
+
+    Restituisce (tabella, g, avvisi): tabella come la salva salva_previsione, g = giornata
+    (numero_giornata), avvisi = {squadra: partite} per le squadre con un numero di partite
+    diverso da g. Con con_punti=True aggiunge la matrice dei punti finali (N x squadre).
+    """
+    stagione = sorted(df["Season"].unique())[-1]
+    corrente = df[df["Season"] == stagione]
+    g = numero_giornata(corrente)
+    avvisi = squadre_fuori_giornata(corrente, g)
+    tabella, _, punti = simula_classifica(df, stagione, len(corrente), modo, parametri["xi"],
+                                          parametri["prior"], B=B, N=N, seed=seed,
+                                          xi_range=xi_range, con_punti=True, sigma=sigma)
+    if con_punti:
+        return tabella, g, avvisi, punti
+    return tabella, g, avvisi
+
+
+def salva_previsione(tabella, g, suffisso, cartella, oggi=None):
+    """Salva la tabella in cartella/<data>_giornataNN<suffisso>.csv, ma solo se la stessa giornata
+    con lo stesso suffisso non è già salvata (con qualunque data): i file salvati sono lo storico
+    e non vanno sovrascritti. Fine riga "\\n" su ogni sistema. Restituisce il percorso o None."""
+    cartella = Path(cartella)
+    cartella.mkdir(parents=True, exist_ok=True)
+    oggi = oggi or date.today()
+    esistenti = sorted(cartella.glob(f"*_giornata{g:02d}{suffisso}.csv"))
+    if esistenti:
+        print(f"Giornata {g} già salvata, non salvo:", ", ".join(f.name for f in esistenti))
+        return None
+    file = cartella / f"{oggi}_giornata{g:02d}{suffisso}.csv"
+    tabella.to_csv(file, index_label="squadra", lineterminator="\n")
+    print("Salvata in", file)
+    return file
 
 
 def _intensita(forze, mc, mt, restanti):
