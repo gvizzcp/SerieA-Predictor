@@ -21,7 +21,9 @@ TIMEOUT = 30          # secondi
 
 
 class ErroreDownload(Exception):
-    pass
+    def __init__(self, messaggio, status_code=None):
+        super().__init__(messaggio)
+        self.status_code = status_code   # risposta HTTP, se c'è stata
 
 
 def stagione_corrente(oggi=None):
@@ -45,7 +47,7 @@ def scarica(stagione, cartella=CARTELLA_RAW):
     except requests.RequestException as e:
         raise ErroreDownload(f"{stagione}: richiesta fallita ({type(e).__name__}: {e})") from e
     if not r.ok:
-        raise ErroreDownload(f"{stagione}: risposta {r.status_code} da {url}")
+        raise ErroreDownload(f"{stagione}: risposta {r.status_code} da {url}", r.status_code)
     if not r.content.strip():
         raise ErroreDownload(f"{stagione}: file vuoto da {url}")
     intestazione = r.content.lstrip(b"\xef\xbb\xbf").split(b"\n", 1)[0]

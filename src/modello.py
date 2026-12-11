@@ -97,17 +97,17 @@ def valuta(ris, inizio, fine="2100-01-01"):
     return acc, logloss
 
 
-def numero_giornata(corrente):
+def numero_giornata(corrente, avvisa=True):
     """Giornata raggiunta: numero di partite giocate più frequente tra le squadre (moda).
 
     Con recuperi in sospeso o anticipi le squadre non hanno tutte lo stesso numero di
-    partite: in quel caso stampa un avviso con quelle diverse dalla moda. A parità di
+    partite: in quel caso (se avvisa) stampa un avviso con quelle diverse dalla moda. A parità di
     frequenza vince il numero più alto.
     """
     partite = pd.concat([corrente["HomeTeam"], corrente["AwayTeam"]]).value_counts()
     g = int(partite.mode().max())
     diverse = squadre_fuori_giornata(corrente, g)
-    if diverse:
+    if diverse and avvisa:
         elenco = ", ".join(f"{s} {n}" for s, n in diverse.items())
         print(f"ATTENZIONE: giornata {g}, ma non tutte le squadre hanno giocato {g} partite: {elenco}")
     return g
@@ -142,7 +142,7 @@ def leggi_parametri(file):
 
 
 def previsione_corrente(df, parametri, modo="bootstrap_xi", B=1000, N=20000, seed=42,
-                        xi_range=(0.002, 0.003, 0.004), sigma=0.0, con_punti=False):
+                        xi_range=(0.002, 0.003, 0.004), sigma=0.0, con_punti=False, avvisa=True):
     """Previsione della classifica finale dell'ultima stagione nei dati, con tutte le sue
     partite giocate (training: 3 stagioni precedenti + partite giocate, vedi simula_classifica).
 
@@ -152,7 +152,7 @@ def previsione_corrente(df, parametri, modo="bootstrap_xi", B=1000, N=20000, see
     """
     stagione = sorted(df["Season"].unique())[-1]
     corrente = df[df["Season"] == stagione]
-    g = numero_giornata(corrente)
+    g = numero_giornata(corrente, avvisa)
     avvisi = squadre_fuori_giornata(corrente, g)
     tabella, _, punti = simula_classifica(df, stagione, len(corrente), modo, parametri["xi"],
                                           parametri["prior"], B=B, N=N, seed=seed,
@@ -162,14 +162,24 @@ def previsione_corrente(df, parametri, modo="bootstrap_xi", B=1000, N=20000, see
     return tabella, g, avvisi
 
 
-def salva_previsione(tabella, g, suffisso, cartella, oggi=None):
+def previsioni_salvate(cartella, g, suffisso, dal=None):
+    """File già salvati per la giornata g con quel suffisso (qualunque data, o da `dal` in poi)."""
+    esistenti = sorted(Path(cartella).glob(f"*_giornata{g:02d}{suffisso}.csv"))
+    return [f for f in esistenti if dal is None or f.name[:10] >= str(dal)]
+
+
+def salva_previsione(tabella, g, suffisso, cartella, oggi=None, dal=None):
     """Salva la tabella in cartella/<data>_giornataNN<suffisso>.csv, ma solo se la stessa giornata
     con lo stesso suffisso non è già salvata (con qualunque data): i file salvati sono lo storico
-    e non vanno sovrascritti. Fine riga "\\n" su ogni sistema. Restituisce il percorso o None."""
+    e non vanno sovrascritti. Fine riga "\\n" su ogni sistema. Restituisce il percorso o None.
+
+    dal (data, facoltativo): conta solo i file salvati da quella data in poi, per esempio dal
+    1° luglio della stagione, così la giornata 14 di una stagione non blocca quella della
+    successiva (i nomi dei file non contengono la stagione)."""
     cartella = Path(cartella)
     cartella.mkdir(parents=True, exist_ok=True)
     oggi = oggi or date.today()
-    esistenti = sorted(cartella.glob(f"*_giornata{g:02d}{suffisso}.csv"))
+    esistenti = previsioni_salvate(cartella, g, suffisso, dal)
     if esistenti:
         print(f"Giornata {g} già salvata, non salvo:", ", ".join(f.name for f in esistenti))
         return None
