@@ -70,6 +70,7 @@ Il workflow fallisce (e GitHub manda un'email) solo se `aggiorna.py` esce con er
 | `03c_backtest_classifica.ipynb` | backtest della calibrazione delle probabilità di classifica sulle stagioni passate (cache in `data/processed`) |
 | `03d_backtest_drift.ipynb` | prova delle forze che cambiano durante la stagione (modo `bootstrap_xi_drift`, non adottato) |
 | `03e_confronto_quote.ipynb` | confronto delle probabilità 1X2 del modello con quelle delle quote dei bookmaker (solo analisi) |
+| `03f_pareggi_casa.ipynb` | correzioni per pareggi (Dixon-Coles, inflazione) e vantaggio casa (xi_casa): griglia, ablazione e backtest della classifica |
 | `04_feature.ipynb` | feature per partita (Elo, forma recente, riposo) in `data/processed/feature.csv` |
 
 ### `data/`
