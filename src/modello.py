@@ -115,6 +115,44 @@ def valuta(ris, inizio, fine="2100-01-01"):
     return acc, logloss
 
 
+def colonne_quote(prefisso):
+    """Colonne delle quote 1X2 di football-data per un prefisso: "Avg" -> AvgH, AvgD, AvgA;
+    "AvgC" (chiusura) -> AvgCH, AvgCD, AvgCA; "B365", "B365C", "PS", "PSC" allo stesso modo."""
+    return [f"{prefisso}{e}" for e in "HDA"]
+
+
+def margine_quote(df, prefisso):
+    """Margine del bookmaker per partita: somma di 1/quota su H, D, A meno 1 (NaN se manca una quota)."""
+    return (1 / df[colonne_quote(prefisso)]).sum(axis=1, min_count=3) - 1
+
+
+def prob_da_quote(df, prefisso, metodo="proporzionale"):
+    """Probabilità 1X2 (colonne pH, pD, pA, stesso indice di df) dalle quote, tolto il margine.
+
+    q_i = 1/quota_i (la loro somma supera 1 di quanto vale il margine).
+    metodo "proporzionale": p_i = q_i / (q_H + q_D + q_A).
+    metodo "potenza": p_i = q_i^k, con k tale che la somma sia 1 (bisezione per partita);
+      toglie più margine agli sfavoriti, su cui i bookmaker ne caricano di più.
+    Righe con una quota mancante: NaN.
+    """
+    q = 1 / df[colonne_quote(prefisso)].to_numpy(dtype=float)
+    if metodo == "proporzionale":
+        p = q / q.sum(axis=1, keepdims=True)
+    elif metodo == "potenza":
+        basso = np.full(len(q), 0.1)
+        alto = np.full(len(q), 10.0)
+        for _ in range(100):   # somma di q^k decrescente in k (q < 1): bisezione
+            k = (basso + alto) / 2
+            troppo = (q ** k[:, None]).sum(axis=1) > 1
+            basso = np.where(troppo, k, basso)
+            alto = np.where(troppo, alto, k)
+        p = q ** ((basso + alto) / 2)[:, None]
+        p = p / p.sum(axis=1, keepdims=True)   # toglie il residuo numerico (~1e-15)
+    else:
+        raise ValueError(f"metodo sconosciuto: {metodo}")
+    return pd.DataFrame(p, index=df.index, columns=["pH", "pD", "pA"])
+
+
 def numero_giornata(corrente, avvisa=True):
     """Giornata raggiunta: numero di partite giocate più frequente tra le squadre (moda).
 
