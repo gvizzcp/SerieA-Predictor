@@ -1,8 +1,8 @@
 """Modello di Poisson per la Serie A: stima delle forze, previsioni walk-forward,
 valutazione e simulazione Monte Carlo della classifica finale.
 
-Usato da notebooks/03_poisson.ipynb, 03b_tuning_pesi.ipynb, 03c_backtest_classifica.ipynb e
-03d_backtest_drift.ipynb.
+Usato da notebooks/03_poisson.ipynb, 03b_tuning_pesi.ipynb, 03c_backtest_classifica.ipynb,
+03d_backtest_drift.ipynb, 03e_confronto_quote.ipynb, 03f_pareggi_casa.ipynb e da src/aggiorna.py.
 """
 import json
 from datetime import date
@@ -44,14 +44,18 @@ def carica_dati(cartella_raw, colonne_extra=()):
     return df
 
 
-def stima_forze(train, prior=0, xi=0.0, oggi=None):
+def stima_forze(train, prior=0, xi=0.0, oggi=None, xi_casa=None):
     """Forze di attacco/difesa con pesi temporali exp(-xi * giorni) e shrinkage verso 1.
 
     Con prior=0 e xi=0 sono le medie semplici di gol fatti/subiti divise per la media gol.
+    xi_casa: peso temporale delle medie gol in casa e in trasferta (mc, mt), cioè del vantaggio
+    casa; None = stesso xi delle forze (il modello di sempre).
     """
     if oggi is None:
         oggi = train["Date"].max()
-    w = np.exp(-xi * (oggi - train["Date"]).dt.days.to_numpy())
+    giorni = (oggi - train["Date"]).dt.days.to_numpy()
+    w = np.exp(-xi * giorni)
+    w_casa = w if xi_casa is None else np.exp(-xi_casa * giorni)
     casa = pd.DataFrame({"team": train["HomeTeam"], "gf": train["FTHG"], "gs": train["FTAG"], "w": w})
     trasf = pd.DataFrame({"team": train["AwayTeam"], "gf": train["FTAG"], "gs": train["FTHG"], "w": w})
     tutte = pd.concat([casa, trasf])
@@ -63,27 +67,98 @@ def stima_forze(train, prior=0, xi=0.0, oggi=None):
         "att": (g["wgf"] + prior * media_gol) / (g["w"] + prior) / media_gol,
         "dif": (g["wgs"] + prior * media_gol) / (g["w"] + prior) / media_gol,
     })
-    mc = (w * train["FTHG"]).sum() / w.sum()
-    mt = (w * train["FTAG"]).sum() / w.sum()
+    mc = (w_casa * train["FTHG"]).sum() / w_casa.sum()
+    mt = (w_casa * train["FTAG"]).sum() / w_casa.sum()
     return forze, mc, mt
 
 
-def prob_partita(casa, trasf, forze, media_casa, media_trasf, max_gol=10):
+def intensita_partita(casa, trasf, forze, media_casa, media_trasf):
+    """Gol attesi (lam in casa, mu in trasferta); squadre senza forze = neopromosse (1, 1)."""
     att_c, dif_c = forze.loc[casa] if casa in forze.index else NEOPROMOSSA
     att_t, dif_t = forze.loc[trasf] if trasf in forze.index else NEOPROMOSSA
-    lam = media_casa * att_c * dif_t
-    mu = media_trasf * att_t * dif_c
+    return media_casa * att_c * dif_t, media_trasf * att_t * dif_c
+
+
+def rho_limitato(lam, mu, rho):
+    """rho effettivo per partita (array) e maschera delle partite in cui è stato limitato.
+
+    I fattori tau di Dixon-Coles restano >= 0 solo se max(-1/lam, -1/mu) <= rho <= min(1/(lam·mu), 1):
+    fuori da quell'intervallo rho viene portato al bordo per quella partita."""
+    lam, mu = np.asarray(lam, dtype=float), np.asarray(mu, dtype=float)
+    r = np.clip(rho, np.maximum(-1 / lam, -1 / mu), np.minimum(1 / (lam * mu), 1.0))
+    return r, r != rho
+
+
+def correggi_matrice(matrice, lam, mu, rho=0.0, delta=0.0):
+    """Corregge la matrice dei risultati (righe = gol in casa, colonne = gol in trasferta) e la
+    rinormalizza (è troncata a max_gol). Funziona su una matrice o su una pila (..., n, n), con
+    lam e mu della stessa forma iniziale (...).
+
+    rho (Dixon-Coles): celle 0-0, 0-1, 1-0, 1-1 moltiplicate per tau = 1 − lam·mu·rho, 1 + lam·rho,
+      1 + mu·rho, 1 − rho (rho < 0: più 0-0 e 1-1, meno 1-0 e 0-1); rho limitato per partita, vedi
+      rho_limitato.
+    delta (inflazione dei pareggi): diagonale moltiplicata per 1 + delta.
+    Sono alternative: non si possono usare insieme. Restituisce (matrice, numero di partite con
+    rho limitato)."""
+    if rho and delta:
+        raise ValueError("rho e delta sono alternativi: usane uno solo")
+    m = np.array(matrice, dtype=float)
+    limitate = 0
+    if rho:
+        r, lim = rho_limitato(lam, mu, rho)
+        lam, mu = np.asarray(lam, dtype=float), np.asarray(mu, dtype=float)
+        limitate = int(np.sum(lim))
+        m[..., 0, 0] *= 1 - lam * mu * r
+        m[..., 0, 1] *= 1 + lam * r
+        m[..., 1, 0] *= 1 + mu * r
+        m[..., 1, 1] *= 1 - r
+    if delta:
+        n = m.shape[-1]
+        m[..., np.arange(n), np.arange(n)] *= 1 + delta
+    m = m / m.sum(axis=(-2, -1), keepdims=True)
+    return m, limitate
+
+
+def matrici_risultati(lam, mu, rho=0.0, delta=0.0, max_gol=10):
+    """Versione vettoriale: matrici (len(lam), max_gol+1, max_gol+1) per array di lam e mu, con
+    correggi_matrice se rho o delta. Restituisce (matrici, partite con rho limitato)."""
+    gol = np.arange(max_gol + 1)
+    lam, mu = np.asarray(lam, dtype=float), np.asarray(mu, dtype=float)
+    m = poisson.pmf(gol, lam[..., None])[..., :, None] * poisson.pmf(gol, mu[..., None])[..., None, :]
+    if rho or delta:
+        return correggi_matrice(m, lam, mu, rho, delta)
+    return m, 0
+
+
+def prob_1x2(matrici):
+    """pH, pD, pA da una pila di matrici (..., n, n)."""
+    n = matrici.shape[-1]
+    i, j = np.indices((n, n))
+    return ((matrici * (i > j)).sum(axis=(-2, -1)), (matrici * (i == j)).sum(axis=(-2, -1)),
+            (matrici * (i < j)).sum(axis=(-2, -1)))
+
+
+def prob_partita(casa, trasf, forze, media_casa, media_trasf, max_gol=10, rho=0.0, delta=0.0):
+    """pH, pD, pA e matrice dei risultati. Con rho=0 e delta=0: Poisson indipendenti (il modello
+    di sempre, matrice non rinormalizzata); altrimenti vedi correggi_matrice."""
+    lam, mu = intensita_partita(casa, trasf, forze, media_casa, media_trasf)
     gol = np.arange(max_gol + 1)
     matrice = np.outer(poisson.pmf(gol, lam), poisson.pmf(gol, mu))
+    if rho or delta:
+        matrice, _ = correggi_matrice(matrice, lam, mu, rho, delta)
     p_casa = np.tril(matrice, -1).sum()
     p_pari = np.trace(matrice)
     p_trasf = np.triu(matrice, 1).sum()
     return p_casa, p_pari, p_trasf, matrice
 
 
-def previsioni(df, prior, aggiorna=True, finestra=3, xi=0.0):
+def previsioni(df, prior, aggiorna=True, finestra=3, xi=0.0, xi_casa=None, rho=0.0, delta=0.0,
+               con_intensita=False):
     """Probabilità 1X2 walk-forward: per ogni giorno si allena sulle `finestra` stagioni
-    precedenti più (se aggiorna) le partite già giocate della stagione."""
+    precedenti più (se aggiorna) le partite già giocate della stagione.
+
+    xi_casa, rho, delta: vedi stima_forze e correggi_matrice (default = il modello di sempre).
+    con_intensita: aggiunge le colonne lam e mu (gol attesi), per applicare rho/delta dopo."""
     stagioni = sorted(df["Season"].unique())
     righe = []
     for i, s in enumerate(stagioni):
@@ -96,10 +171,14 @@ def previsioni(df, prior, aggiorna=True, finestra=3, xi=0.0):
                 train = pd.concat([passate, corrente[corrente["Date"] < giorno]])
             else:
                 train = passate
-            forze, mc, mt = stima_forze(train, prior, xi, oggi=giorno)
+            forze, mc, mt = stima_forze(train, prior, xi, oggi=giorno, xi_casa=xi_casa)
             for row in partite.itertuples():
-                p1, px, p2, _ = prob_partita(row.HomeTeam, row.AwayTeam, forze, mc, mt)
-                righe.append({"idx": row.Index, "pH": p1, "pD": px, "pA": p2})
+                p1, px, p2, _ = prob_partita(row.HomeTeam, row.AwayTeam, forze, mc, mt,
+                                             rho=rho, delta=delta)
+                riga = {"idx": row.Index, "pH": p1, "pD": px, "pA": p2}
+                if con_intensita:
+                    riga["lam"], riga["mu"] = intensita_partita(row.HomeTeam, row.AwayTeam, forze, mc, mt)
+                righe.append(riga)
     return df.join(pd.DataFrame(righe).set_index("idx"), how="inner")
 
 
@@ -267,8 +346,22 @@ def fattori_drift(rng, sigma, R, N, n_squadre):
     return f[0], f[1]
 
 
+def estrai_risultati(rng, lam, mu, k, rho=0.0, delta=0.0, max_gol=10):
+    """k risultati per partita estratti dalla matrice corretta (rho o delta): i gol non sono
+    più indipendenti, quindi si estrae una cella della matrice (distribuzione categorica sulle
+    (max_gol+1)² celle, rinormalizzata). lam, mu: (partite,) oppure (k, partite).
+    Restituisce gol in casa e in trasferta, matrici k x partite."""
+    n = max_gol + 1
+    m, _ = matrici_risultati(lam, mu, rho, delta, max_gol)            # (..., n, n)
+    cdf = np.cumsum(m.reshape(*m.shape[:-2], n * n), axis=-1)       # (..., n²)
+    u = rng.random((k, np.shape(lam)[-1]))
+    cella = np.minimum((u[..., None] > cdf).sum(axis=-1), n * n - 1)  # residuo numerico sull'ultima cella
+    return cella // n, cella % n
+
+
 def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, seed=42,
-                      xi_range=(0.002, 0.003, 0.004), con_punti=False, sigma=0.0):
+                      xi_range=(0.002, 0.003, 0.004), con_punti=False, sigma=0.0,
+                      xi_casa=None, rho=0.0, delta=0.0):
     """Monte Carlo della classifica finale di `stagione` dopo le prime `n_giocate` partite.
 
     Training: 3 stagioni precedenti + le prime n_giocate partite di `stagione` (ordine per data).
@@ -279,6 +372,11 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
     Gli scarti vengono da un generatore separato (seed, 1): il flusso principale (bootstrap, xi,
     gol) non cambia, e con sigma=0 il risultato è identico a bootstrap_xi.
     Spareggi: punti, poi differenza reti, poi sorteggio.
+    xi_casa: peso temporale di mc e mt (vantaggio casa), fisso anche in bootstrap_xi (dove xi
+    delle forze è estratto a caso); None = come xi (in bootstrap_xi segue xi estratto).
+    rho / delta: risultati estratti dalla matrice corretta (estrai_risultati) invece che da due
+    Poisson indipendenti. Con xi_casa=None, rho=0, delta=0 il codice e i numeri casuali sono
+    quelli di sempre.
 
     Restituisce (tabella, posizioni): tabella con punti_ora, punti_finali, scudetto, top4,
     retrocessione (ordinata per punti_finali); posizioni = DataFrame N x squadre con la
@@ -312,12 +410,16 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
     def forze_complete(forze):
         return forze.reindex(squadre).fillna({"att": NEOPROMOSSA[0], "dif": NEOPROMOSSA[1]})
 
+    corretto = bool(rho or delta)
     rng = np.random.default_rng(seed)
     if modo == "fisso":
-        forze, mc, mt = stima_forze(train, prior, xi)
+        forze, mc, mt = stima_forze(train, prior, xi, xi_casa=xi_casa)
         lam, mu = _intensita(forze_complete(forze), mc, mt, restanti)
-        gc = rng.poisson(lam, size=(N, len(restanti)))
-        gt = rng.poisson(mu, size=(N, len(restanti)))
+        if corretto:
+            gc, gt = estrai_risultati(rng, lam, mu, N, rho, delta)
+        else:
+            gc = rng.poisson(lam, size=(N, len(restanti)))
+            gt = rng.poisson(mu, size=(N, len(restanti)))
     elif modo in ("bootstrap", "bootstrap_xi", "bootstrap_xi_drift"):
         assert N % B == 0, "N deve essere multiplo di B"
         drift = modo == "bootstrap_xi_drift" and sigma > 0   # con sigma=0 nessuno scarto: = bootstrap_xi
@@ -332,14 +434,19 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
         for b in range(B):
             campione = train.iloc[rng.choice(len(train), size=len(train), replace=True)]
             xi_b = rng.choice(xi_range) if modo != "bootstrap" else xi
-            forze_b, mc_b, mt_b = stima_forze(campione, prior, xi_b, oggi=oggi)
+            forze_b, mc_b, mt_b = stima_forze(campione, prior, xi_b, oggi=oggi, xi_casa=xi_casa)
             lam_b, mu_b = _intensita(forze_complete(forze_b), mc_b, mt_b, restanti)
             if drift:   # matrici k x partite: lam[n, j] = lam_b[j] · att'(casa) · dif'(trasferta)
                 fa, fd = f_att[b * k:(b + 1) * k], f_dif[b * k:(b + 1) * k]
                 lam_b = lam_b * fa[:, ic] * fd[:, it]
                 mu_b = mu_b * fa[:, it] * fd[:, ic]
-            blocchi_c.append(rng.poisson(lam_b, size=(k, len(restanti))))
-            blocchi_t.append(rng.poisson(mu_b, size=(k, len(restanti))))
+            if corretto:
+                c_b, t_b = estrai_risultati(rng, lam_b, mu_b, k, rho, delta)
+                blocchi_c.append(c_b)
+                blocchi_t.append(t_b)
+            else:
+                blocchi_c.append(rng.poisson(lam_b, size=(k, len(restanti))))
+                blocchi_t.append(rng.poisson(mu_b, size=(k, len(restanti))))
         gc = np.concatenate(blocchi_c)
         gt = np.concatenate(blocchi_t)
     else:
