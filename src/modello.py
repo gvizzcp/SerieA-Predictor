@@ -44,20 +44,38 @@ def carica_dati(cartella_raw, colonne_extra=()):
     return df
 
 
-def stima_forze(train, prior=0, xi=0.0, oggi=None, xi_casa=None):
+def gol_con_tiri(train, w, w_tiri):
+    """Gol "misti" (in casa, in trasferta) per stima_forze: w_tiri · gol reali + (1 − w_tiri) ·
+    gol attesi, con gol attesi = tiri in porta (HST, AST) × conversione del campionato.
+    Conversione = Σ w·gol / Σ w·tiri in porta sul training, con gli stessi pesi temporali w
+    (gol e tiri in casa e in trasferta insieme: nessuna informazione dal futuro)."""
+    conv = (w * (train["FTHG"] + train["FTAG"])).sum() / (w * (train["HST"] + train["AST"])).sum()
+    casa = w_tiri * train["FTHG"] + (1 - w_tiri) * conv * train["HST"]
+    trasf = w_tiri * train["FTAG"] + (1 - w_tiri) * conv * train["AST"]
+    return casa, trasf
+
+
+def stima_forze(train, prior=0, xi=0.0, oggi=None, xi_casa=None, w_tiri=None):
     """Forze di attacco/difesa con pesi temporali exp(-xi * giorni) e shrinkage verso 1.
 
     Con prior=0 e xi=0 sono le medie semplici di gol fatti/subiti divise per la media gol.
     xi_casa: peso temporale delle medie gol in casa e in trasferta (mc, mt), cioè del vantaggio
     casa; None = stesso xi delle forze (il modello di sempre).
+    w_tiri: forze da un mix di gol reali e gol attesi dai tiri in porta (vedi gol_con_tiri;
+    servono le colonne HST e AST); 1 = soli gol, 0 = soli tiri, None = il modello di sempre.
+    mc e mt restano dai gol reali.
     """
     if oggi is None:
         oggi = train["Date"].max()
     giorni = (oggi - train["Date"]).dt.days.to_numpy()
     w = np.exp(-xi * giorni)
     w_casa = w if xi_casa is None else np.exp(-xi_casa * giorni)
-    casa = pd.DataFrame({"team": train["HomeTeam"], "gf": train["FTHG"], "gs": train["FTAG"], "w": w})
-    trasf = pd.DataFrame({"team": train["AwayTeam"], "gf": train["FTAG"], "gs": train["FTHG"], "w": w})
+    if w_tiri is None:
+        gol_c, gol_t = train["FTHG"], train["FTAG"]
+    else:
+        gol_c, gol_t = gol_con_tiri(train, w, w_tiri)
+    casa = pd.DataFrame({"team": train["HomeTeam"], "gf": gol_c, "gs": gol_t, "w": w})
+    trasf = pd.DataFrame({"team": train["AwayTeam"], "gf": gol_t, "gs": gol_c, "w": w})
     tutte = pd.concat([casa, trasf])
     tutte["wgf"] = tutte["w"] * tutte["gf"]
     tutte["wgs"] = tutte["w"] * tutte["gs"]
@@ -153,11 +171,11 @@ def prob_partita(casa, trasf, forze, media_casa, media_trasf, max_gol=10, rho=0.
 
 
 def previsioni(df, prior, aggiorna=True, finestra=3, xi=0.0, xi_casa=None, rho=0.0, delta=0.0,
-               con_intensita=False):
+               con_intensita=False, w_tiri=None):
     """Probabilità 1X2 walk-forward: per ogni giorno si allena sulle `finestra` stagioni
     precedenti più (se aggiorna) le partite già giocate della stagione.
 
-    xi_casa, rho, delta: vedi stima_forze e correggi_matrice (default = il modello di sempre).
+    xi_casa, w_tiri, rho, delta: vedi stima_forze e correggi_matrice (default = il modello di sempre).
     con_intensita: aggiunge le colonne lam e mu (gol attesi), per applicare rho/delta dopo."""
     stagioni = sorted(df["Season"].unique())
     righe = []
@@ -171,7 +189,7 @@ def previsioni(df, prior, aggiorna=True, finestra=3, xi=0.0, xi_casa=None, rho=0
                 train = pd.concat([passate, corrente[corrente["Date"] < giorno]])
             else:
                 train = passate
-            forze, mc, mt = stima_forze(train, prior, xi, oggi=giorno, xi_casa=xi_casa)
+            forze, mc, mt = stima_forze(train, prior, xi, oggi=giorno, xi_casa=xi_casa, w_tiri=w_tiri)
             for row in partite.itertuples():
                 p1, px, p2, _ = prob_partita(row.HomeTeam, row.AwayTeam, forze, mc, mt,
                                              rho=rho, delta=delta)
@@ -277,13 +295,15 @@ def leggi_parametri(file):
 
 
 def previsione_corrente(df, parametri, modo="bootstrap_xi", B=1000, N=20000, seed=42,
-                        xi_range=(0.002, 0.003, 0.004), sigma=0.0, con_punti=False, avvisa=True):
+                        xi_range=(0.002, 0.003, 0.004), sigma=0.0, con_punti=False, avvisa=True,
+                        w_tiri=None):
     """Previsione della classifica finale dell'ultima stagione nei dati, con tutte le sue
     partite giocate (training: 3 stagioni precedenti + partite giocate, vedi simula_classifica).
 
     Restituisce (tabella, g, avvisi): tabella come la salva salva_previsione, g = giornata
     (numero_giornata), avvisi = {squadra: partite} per le squadre con un numero di partite
     diverso da g. Con con_punti=True aggiunge la matrice dei punti finali (N x squadre).
+    w_tiri: vedi stima_forze (None = il modello di sempre; altrimenti df deve avere HST e AST).
     """
     stagione = sorted(df["Season"].unique())[-1]
     corrente = df[df["Season"] == stagione]
@@ -291,7 +311,8 @@ def previsione_corrente(df, parametri, modo="bootstrap_xi", B=1000, N=20000, see
     avvisi = squadre_fuori_giornata(corrente, g)
     tabella, _, punti = simula_classifica(df, stagione, len(corrente), modo, parametri["xi"],
                                           parametri["prior"], B=B, N=N, seed=seed,
-                                          xi_range=xi_range, con_punti=True, sigma=sigma)
+                                          xi_range=xi_range, con_punti=True, sigma=sigma,
+                                          w_tiri=w_tiri)
     if con_punti:
         return tabella, g, avvisi, punti
     return tabella, g, avvisi
@@ -361,7 +382,7 @@ def estrai_risultati(rng, lam, mu, k, rho=0.0, delta=0.0, max_gol=10):
 
 def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, seed=42,
                       xi_range=(0.002, 0.003, 0.004), con_punti=False, sigma=0.0,
-                      xi_casa=None, rho=0.0, delta=0.0):
+                      xi_casa=None, rho=0.0, delta=0.0, w_tiri=None):
     """Monte Carlo della classifica finale di `stagione` dopo le prime `n_giocate` partite.
 
     Training: 3 stagioni precedenti + le prime n_giocate partite di `stagione` (ordine per data).
@@ -377,6 +398,8 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
     rho / delta: risultati estratti dalla matrice corretta (estrai_risultati) invece che da due
     Poisson indipendenti. Con xi_casa=None, rho=0, delta=0 il codice e i numeri casuali sono
     quelli di sempre.
+    w_tiri: forze anche dai tiri in porta (vedi stima_forze; df deve avere HST e AST); il
+    ricampionamento bootstrap porta con sé i tiri delle partite estratte.
 
     Restituisce (tabella, posizioni): tabella con punti_ora, punti_finali, scudetto, top4,
     retrocessione (ordinata per punti_finali); posizioni = DataFrame N x squadre con la
@@ -413,7 +436,7 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
     corretto = bool(rho or delta)
     rng = np.random.default_rng(seed)
     if modo == "fisso":
-        forze, mc, mt = stima_forze(train, prior, xi, xi_casa=xi_casa)
+        forze, mc, mt = stima_forze(train, prior, xi, xi_casa=xi_casa, w_tiri=w_tiri)
         lam, mu = _intensita(forze_complete(forze), mc, mt, restanti)
         if corretto:
             gc, gt = estrai_risultati(rng, lam, mu, N, rho, delta)
@@ -434,7 +457,7 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
         for b in range(B):
             campione = train.iloc[rng.choice(len(train), size=len(train), replace=True)]
             xi_b = rng.choice(xi_range) if modo != "bootstrap" else xi
-            forze_b, mc_b, mt_b = stima_forze(campione, prior, xi_b, oggi=oggi, xi_casa=xi_casa)
+            forze_b, mc_b, mt_b = stima_forze(campione, prior, xi_b, oggi=oggi, xi_casa=xi_casa, w_tiri=w_tiri)
             lam_b, mu_b = _intensita(forze_complete(forze_b), mc_b, mt_b, restanti)
             if drift:   # matrici k x partite: lam[n, j] = lam_b[j] · att'(casa) · dif'(trasferta)
                 fa, fd = f_att[b * k:(b + 1) * k], f_dif[b * k:(b + 1) * k]
