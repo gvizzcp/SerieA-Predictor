@@ -23,6 +23,18 @@ pip install -r requirements-ml.txt
 ```
 
 Il file include `requirements.txt`; il workflow del bot installa solo quest'ultimo, che resta leggero.
+Le stesse versioni servono a `src/verifica_avanti.py`, perché il modello congelato dia sempre gli stessi numeri.
+
+### Verifica in avanti della miscela XGBoost + Poisson
+
+```
+python src/verifica_avanti.py
+```
+
+Si lancia a mano, quando si vuole (il bot non lo fa).
+Per ogni partita giocata dopo l'08/12/2026 calcola le probabilità 1X2 del Poisson, del modello XGBoost congelato e della miscela 0,45 · XGBoost + 0,55 · Poisson, usando solo informazioni precedenti alla partita.
+Le salva in `data/verifica_avanti/probabilita.csv` e stampa il confronto cumulato (con IC 95%) e per blocchi di giornate.
+I criteri di valutazione sono in `data/verifica_avanti/congelamento.json`; la valutazione principale è a fine stagione 2026/27.
 
 ## Routine dopo ogni giornata
 
@@ -67,7 +79,8 @@ Il workflow fallisce (e GitHub manda un'email) solo se `aggiorna.py` esce con er
 | `download.py` | download dei CSV da football-data.co.uk in `data/raw` |
 | `modello.py` | modello di Poisson: caricamento dati, stima delle forze, previsioni partita per partita, simulazione della classifica, salvataggio della previsione |
 | `elo.py` | rating Elo (usato da 02 e 04) |
-| `ml.py` | feature in più (tiri in porta, probabilità Poisson) e modelli di machine learning per 05 (serve `requirements-ml.txt`) |
+| `ml.py` | feature per il machine learning (quelle di 04, tiri in porta, probabilità Poisson) e modelli per 05 e per la verifica in avanti (serve `requirements-ml.txt`) |
+| `verifica_avanti.py` | verifica in avanti (preregistrata) della miscela XGBoost F2 + Poisson sulle partite dopo l'08/12/2026: `congela` (già fatto, una volta sola), `calcola` (default), `controlla` |
 
 ### `notebooks/`
 | Notebook | Ruolo |
@@ -90,6 +103,7 @@ Il workflow fallisce (e GitHub manda un'email) solo se `aggiorna.py` esce con er
 | `data/raw/` | CSV originali di football-data.co.uk, uno per stagione; si aggiornano solo con `download.py` |
 | `data/processed/` | `parametri.json` (da 03b), cache dei backtest e delle analisi (03c, 03d, 03f, 03g, 05), `feature.csv` (da 04, fuori da Git) |
 | `data/previsioni/` | una previsione per giornata: **è lo storico, non va modificato né sovrascritto** |
+| `data/verifica_avanti/` | candidata congelata (`modello_xgb_f2.json`, `congelamento.json` con scelte e criteri: **non modificare**) e `probabilita.csv`, riscritto da `python src/verifica_avanti.py` |
 | `tmp/` | file temporanei e di prova, ignorati da Git |
 
 **Da non toccare a mano**: `data/previsioni` (le previsioni passate servono a vedere come sono cambiate nel tempo) e `data/raw` (si rigenera con `download.py`).
