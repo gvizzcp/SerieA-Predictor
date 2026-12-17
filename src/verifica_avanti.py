@@ -313,6 +313,7 @@ def controlla():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")   # la console di Windows non ha "−", "…"
+    sys.stderr.reconfigure(encoding="utf-8")
     a = argparse.ArgumentParser(description="Verifica in avanti della miscela XGBoost F2 + Poisson (passo 13b)")
     a.add_argument("comando", nargs="?", default="calcola", choices=["congela", "calcola", "controlla"])
     comando = a.parse_args().comando

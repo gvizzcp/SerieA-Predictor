@@ -1,0 +1,97 @@
+{
+  "descrizione": "Verifica in avanti della miscela p = 0,45 · p_XGBoost_F2 + 0,55 · p_Poisson (passo 13b). Congelata prima di calcolare qualunque probabilità sulle partite dopo la data limite.",
+  "congelato_il": "2026-12-17T18:21:46+01:00",
+  "data_limite_training": "2026-12-08",
+  "valutazione_su": "partite con data > 2026-12-08; valutazione principale sulle partite del 2026/27",
+  "data_valutazione": "fine della stagione 2026/27: quando tutte le 380 partite del 2026/27 sono nei dati (prevista fine maggio 2027)",
+  "training": {
+    "dalla_stagione": "1718",
+    "partite": 3560,
+    "prima_partita": "2017-08-19",
+    "ultima_partita": "2026-12-07",
+    "esiti_H_D_A": [
+      1478,
+      916,
+      1166
+    ]
+  },
+  "modello": {
+    "tipo": "XGBoost multi:softprob (src/ml.py, funzione xgboost)",
+    "file": "modello_xgb_f2.json",
+    "md5": "e258e3d5553e9de075723022a5cec17d",
+    "max_depth": 2,
+    "learning_rate": 0.02,
+    "min_child_weight": 20,
+    "alberi": 231,
+    "early_stopping": null,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "tree_method": "hist",
+    "seed": 42,
+    "n_jobs": 1
+  },
+  "feature": [
+    "elo_home",
+    "elo_away",
+    "elo_diff",
+    "home_punti_5",
+    "home_gf_5",
+    "home_gs_5",
+    "home_punti_20",
+    "home_gf_20",
+    "home_gs_20",
+    "home_riposo",
+    "away_punti_5",
+    "away_gf_5",
+    "away_gs_5",
+    "away_punti_20",
+    "away_gf_20",
+    "away_gs_20",
+    "away_riposo",
+    "home_tf_5",
+    "home_tf_20",
+    "home_tc_5",
+    "home_tc_20",
+    "away_tf_5",
+    "away_tf_20",
+    "away_tc_5",
+    "away_tc_20"
+  ],
+  "feature_note": "F2: le 17 di 04_feature (ml.feature_04) + le 8 dei tiri in porta (ml.feature_tiri), calcolate per ogni partita solo con le partite precedenti; si aggiornano normalmente.",
+  "miscela": {
+    "w_xgboost": 0.45,
+    "formula": "p = w · p_XGBoost + (1 − w) · p_Poisson, poi normalizzata"
+  },
+  "poisson": {
+    "funzione": "modello.previsioni (walk-forward, aggiornato partita per partita)",
+    "xi": 0.003,
+    "prior": 2,
+    "finestra": 3,
+    "nota": "valori fissati qui, non letti da parametri.json"
+  },
+  "mercato": "media Avg, margine tolto in modo proporzionale: solo riferimento",
+  "criteri": {
+    "valutazione_principale": "A fine stagione 2026/27 (circa 230 partite dopo l'08/12/2026), con la differenza di log-loss appaiata miscela − Poisson, partita per partita (IC 95% = media ± 1,96 · deviazione standard / √n).",
+    "CONFERMATA": "la media è sotto zero e l'IC 95% è tutto sotto zero.",
+    "COERENTE MA NON CONCLUSIVA": "la media è sotto zero ma l'IC contiene lo zero: la verifica continua nel 2027/28 con la regola di riallenamento, e si valuta sul totale delle partite in avanti.",
+    "SCARTATA": "la media è zero o sopra.",
+    "risultati_intermedi": "Si possono guardare, ma non si cambia niente e non ci si ferma in anticipo."
+  },
+  "regola_2027_28": "Da applicare solo se la verifica continua: a inizio stagione 2027/28 si riallena XGBoost con gli stessi iperparametri (stesse feature, seed 42, 231 alberi) su tutte le partite dal 2017/18 fino al 30/06/2027, stesso w = 0,45 e stesso Poisson; nessun nuovo tuning.",
+  "potenza_attesa": {
+    "partite_test_05": 1280,
+    "differenza_media_test_05": -0.00492,
+    "sd_differenze": 0.078325,
+    "semiampiezza_IC_230_partite": 0.010123,
+    "partite_per_IC_sotto_zero_se_effetto_-0.0049": 982,
+    "partite_per_IC_sotto_zero_con_probabilita_80%": 2006,
+    "probabilita_IC_sotto_zero_con_230_partite_se_effetto_-0.0049": 0.156
+  },
+  "versioni": {
+    "python": "3.14.5",
+    "numpy": "2.5.4",
+    "pandas": "3.1.1",
+    "scikit-learn": "1.9.1",
+    "xgboost": "3.4.1"
+  }
+}
