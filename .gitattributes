@@ -1,3 +1,6 @@
 # I CSV sono testo: nel repository sempre con fine riga LF, anche se football-data li invia con CRLF
 # (su Linux, per esempio in GitHub Actions, il file scaricato non risulta modificato).
 *.csv text
+
+# Modello congelato della verifica in avanti: byte identici su ogni sistema (il suo md5 è nel congelamento)
+data/verifica_avanti/modello_xgb_f2.json -text

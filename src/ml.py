@@ -1,4 +1,5 @@
-"""Feature e modelli di machine learning per le probabilità 1X2 (notebooks/05_modelli.ipynb).
+"""Feature e modelli di machine learning per le probabilità 1X2 (notebooks/05_modelli.ipynb e
+src/verifica_avanti.py).
 
 Solo analisi: la previsione della classifica usa il Poisson di modello.py. Richiede le librerie
 di requirements-ml.txt (scikit-learn, xgboost).
@@ -11,6 +12,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
+from elo import calcola_elo
 from modello import previsioni
 
 ESITI = ["H", "D", "A"]
@@ -23,6 +25,34 @@ FEATURE_04 = ["elo_home", "elo_away", "elo_diff"] + [
     for c in ("punti_5", "gf_5", "gs_5", "punti_20", "gf_20", "gs_20", "riposo")]
 FEATURE_TIRI = [f"{lato}_{c}_{n}" for lato in ("home", "away") for c in ("tf", "tc") for n in (5, 20)]
 FEATURE_POISSON = ["pois_pH", "pois_pD", "pois_pA", "pois_lam", "pois_mu"]
+
+
+def feature_04(df):
+    """Le 17 feature di notebooks/04_feature.ipynb, calcolate qui invece che lette da feature.csv
+    (stessi valori, stessi NaN): Elo prima della partita (src/elo.py, K = 20, HOME_ADV = 25) e,
+    per ogni squadra, punti, gol fatti e subiti medi nelle ultime 5 e 20 partite e giorni di
+    riposo (al massimo 14). Formato lungo per squadra, ordine per data, shift(1): solo partite
+    precedenti, anche di stagioni passate. df ordinato per data (carica_dati); stesso indice."""
+    partite, _ = calcola_elo(df, K=20, HOME_ADV=25)
+    elo = pd.DataFrame({"elo_home": partite["elo_home"], "elo_away": partite["elo_away"]}, index=df.index)
+    elo["elo_diff"] = elo["elo_home"] - elo["elo_away"]
+
+    casa = df[["Date", "HomeTeam", "FTHG", "FTAG", "FTR"]].rename(columns={"HomeTeam": "team", "FTHG": "gf", "FTAG": "gs"})
+    casa["punti"] = casa["FTR"].map({"H": 3, "D": 1, "A": 0})
+    casa["in_casa"] = 1
+    trasf = df[["Date", "AwayTeam", "FTAG", "FTHG", "FTR"]].rename(columns={"AwayTeam": "team", "FTAG": "gf", "FTHG": "gs"})
+    trasf["punti"] = trasf["FTR"].map({"A": 3, "D": 1, "H": 0})
+    trasf["in_casa"] = 0
+    lunga = pd.concat([casa, trasf]).drop(columns="FTR").sort_values(["team", "Date"])
+    g = lunga.groupby("team")
+    for n in (5, 20):
+        for c in ("punti", "gf", "gs"):
+            lunga[f"{c}_{n}"] = g[c].transform(lambda s: s.shift(1).rolling(n, min_periods=1).mean())
+    lunga["riposo"] = g["Date"].diff().dt.days.clip(upper=14)
+    col = ["punti_5", "gf_5", "gs_5", "punti_20", "gf_20", "gs_20", "riposo"]
+    h = lunga[lunga["in_casa"] == 1][col].add_prefix("home_")
+    a = lunga[lunga["in_casa"] == 0][col].add_prefix("away_")
+    return elo.join(h).join(a)[FEATURE_04]
 
 
 def feature_tiri(df):
