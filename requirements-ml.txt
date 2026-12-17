@@ -1,0 +1,5 @@
+# Librerie in più per notebooks/05_modelli.ipynb e src/ml.py (regressione logistica, XGBoost).
+# Il workflow del bot installa solo requirements.txt. Python 3.14
+-r requirements.txt
+scikit-learn==1.9.1
+xgboost==3.4.1
