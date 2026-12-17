@@ -16,6 +16,14 @@ pip install -r requirements.txt
 
 Le versioni in `requirements.txt` sono fissate: con altre versioni i numeri potrebbero cambiare di poco.
 
+Per il notebook `05_modelli.ipynb` (regressione logistica e XGBoost) servono anche scikit-learn e xgboost:
+
+```
+pip install -r requirements-ml.txt
+```
+
+Il file include `requirements.txt`; il workflow del bot installa solo quest'ultimo, che resta leggero.
+
 ## Routine dopo ogni giornata
 
 ```
@@ -59,6 +67,7 @@ Il workflow fallisce (e GitHub manda un'email) solo se `aggiorna.py` esce con er
 | `download.py` | download dei CSV da football-data.co.uk in `data/raw` |
 | `modello.py` | modello di Poisson: caricamento dati, stima delle forze, previsioni partita per partita, simulazione della classifica, salvataggio della previsione |
 | `elo.py` | rating Elo (usato da 02 e 04) |
+| `ml.py` | feature in più (tiri in porta, probabilità Poisson) e modelli di machine learning per 05 (serve `requirements-ml.txt`) |
 
 ### `notebooks/`
 | Notebook | Ruolo |
@@ -73,12 +82,13 @@ Il workflow fallisce (e GitHub manda un'email) solo se `aggiorna.py` esce con er
 | `03f_pareggi_casa.ipynb` | correzioni per pareggi (Dixon-Coles, inflazione) e vantaggio casa (xi_casa): griglia, ablazione e backtest della classifica |
 | `03g_tiri_in_porta.ipynb` | forze di attacco e difesa stimate anche dai tiri in porta (w_tiri): controlli, griglia, test e backtest della classifica |
 | `04_feature.ipynb` | feature per partita (Elo, forma recente, riposo) in `data/processed/feature.csv` |
+| `05_modelli.ipynb` | regressione logistica e XGBoost a confronto con il Poisson (solo analisi; serve `feature.csv` da 04 e `requirements-ml.txt`) |
 
 ### `data/`
 | Cartella | Contenuto |
 |---|---|
 | `data/raw/` | CSV originali di football-data.co.uk, uno per stagione; si aggiornano solo con `download.py` |
-| `data/processed/` | `parametri.json` (da 03b), cache dei backtest (03c, 03d), `feature.csv` (da 04, fuori da Git) |
+| `data/processed/` | `parametri.json` (da 03b), cache dei backtest e delle analisi (03c, 03d, 03f, 03g, 05), `feature.csv` (da 04, fuori da Git) |
 | `data/previsioni/` | una previsione per giornata: **è lo storico, non va modificato né sovrascritto** |
 | `tmp/` | file temporanei e di prova, ignorati da Git |
 

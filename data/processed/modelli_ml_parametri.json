@@ -1,0 +1,261 @@
+{
+  "xi": 0.003,
+  "prior": 2,
+  "TUNING": [
+    "2019-07-01",
+    "2023-07-01"
+  ],
+  "TEST": [
+    "2023-07-01",
+    "2026-12-08"
+  ],
+  "FOLD": [
+    "1920",
+    "2021",
+    "2122",
+    "2223"
+  ],
+  "STAGIONI_TEST": [
+    "2324",
+    "2425",
+    "2526",
+    "2627"
+  ],
+  "PRIMA": "1718",
+  "partite": 3560,
+  "C_GRIGLIA": [
+    0.001,
+    0.003,
+    0.01,
+    0.03,
+    0.1,
+    0.3,
+    1.0,
+    3.0,
+    10.0
+  ],
+  "XGB_GRIGLIA": [
+    {
+      "max_depth": 2,
+      "learning_rate": 0.02,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.02,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.02,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.05,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.05,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.05,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.1,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.1,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 2,
+      "learning_rate": 0.1,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.02,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.02,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.02,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.05,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.05,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.05,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.1,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.1,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 3,
+      "learning_rate": 0.1,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.02,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.02,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.02,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.05,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.05,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.05,
+      "min_child_weight": 20
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.1,
+      "min_child_weight": 1
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.1,
+      "min_child_weight": 5
+    },
+    {
+      "max_depth": 4,
+      "learning_rate": 0.1,
+      "min_child_weight": 20
+    }
+  ],
+  "MAX_ALBERI": 3000,
+  "EARLY_STOPPING": 100,
+  "SET": {
+    "F1": [
+      "elo_home",
+      "elo_away",
+      "elo_diff",
+      "home_punti_5",
+      "home_gf_5",
+      "home_gs_5",
+      "home_punti_20",
+      "home_gf_20",
+      "home_gs_20",
+      "home_riposo",
+      "away_punti_5",
+      "away_gf_5",
+      "away_gs_5",
+      "away_punti_20",
+      "away_gf_20",
+      "away_gs_20",
+      "away_riposo"
+    ],
+    "F2": [
+      "elo_home",
+      "elo_away",
+      "elo_diff",
+      "home_punti_5",
+      "home_gf_5",
+      "home_gs_5",
+      "home_punti_20",
+      "home_gf_20",
+      "home_gs_20",
+      "home_riposo",
+      "away_punti_5",
+      "away_gf_5",
+      "away_gs_5",
+      "away_punti_20",
+      "away_gf_20",
+      "away_gs_20",
+      "away_riposo",
+      "home_tf_5",
+      "home_tf_20",
+      "home_tc_5",
+      "home_tc_20",
+      "away_tf_5",
+      "away_tf_20",
+      "away_tc_5",
+      "away_tc_20"
+    ],
+    "F3": [
+      "elo_home",
+      "elo_away",
+      "elo_diff",
+      "home_punti_5",
+      "home_gf_5",
+      "home_gs_5",
+      "home_punti_20",
+      "home_gf_20",
+      "home_gs_20",
+      "home_riposo",
+      "away_punti_5",
+      "away_gf_5",
+      "away_gs_5",
+      "away_punti_20",
+      "away_gf_20",
+      "away_gs_20",
+      "away_riposo",
+      "home_tf_5",
+      "home_tf_20",
+      "home_tc_5",
+      "home_tc_20",
+      "away_tf_5",
+      "away_tf_20",
+      "away_tc_5",
+      "away_tc_20",
+      "pois_pH",
+      "pois_pD",
+      "pois_pA",
+      "pois_lam",
+      "pois_mu"
+    ]
+  },
+  "SEED": 42,
+  "subsample": 0.8,
+  "colsample_bytree": 0.8,
+  "sklearn": "1.9.1",
+  "xgboost": "3.4.1"
+}
