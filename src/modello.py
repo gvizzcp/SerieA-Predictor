@@ -417,6 +417,8 @@ def simula_classifica(df, stagione, n_giocate, modo, xi, prior, B=200, N=10000, 
     train = pd.concat([df[df["Season"].isin(stagioni[i-3:i])], giocate_df])
 
     squadre = sorted(set(tutta["HomeTeam"]) | set(tutta["AwayTeam"]))
+    if len(squadre) != 20:
+        raise ValueError(f"{stagione}: {len(squadre)} squadre nei dati invece di 20")
     idx = {s: k for k, s in enumerate(squadre)}
     giocate = set(zip(giocate_df["HomeTeam"], giocate_df["AwayTeam"]))
     restanti = [(c, t) for c in squadre for t in squadre if c != t and (c, t) not in giocate]

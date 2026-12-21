@@ -9,6 +9,7 @@
 - Ogni modifica al codice deve lasciare identica byte per byte la previsione dell'ultima giornata salvata.
 - L'md5 si misura sul contenuto con fine riga LF: la copia su disco Windows ha CRLF per `core.autocrlf`.
 - Riferimento: giornata 15 = `da666fdb11175a6252a73aede9cd3ae5`. Per controllare si usa `/verifica-previsione`.
+- Test della logica di salvataggio: python -m unittest discover -s tests -v (circa 30 s)
 
 ## Bot GitHub Actions
 - Il bot committa ogni giorno su `main` (`data/raw`, `data/previsioni`).

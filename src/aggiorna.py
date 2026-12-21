@@ -77,8 +77,12 @@ def aggiorna(args):
                     f"di partite diverso da {g}; --forza per salvare comunque)")
         print(f"--forza: salvo anche se {len(avvisi)} squadre hanno un numero di partite diverso da {g}")
 
+    n_squadre = corrente[["HomeTeam", "AwayTeam"]].stack().nunique()
+    if n_squadre < 20:   # una squadra senza partite non compare in avvisi: succede con rinvii alla 1a giornata
+        return f"IN CORSO (solo {n_squadre} squadre nei dati: manca qualche partita della prima giornata)"
+
     dal = inizio_stagione(stagione)
-    gia = previsioni_salvate(args.previsioni, g, suffisso, dal)
+    gia =previsioni_salvate(args.previsioni, g, suffisso, dal)
     if gia:
         return f"NIENTE DI NUOVO (giornata {g} già salvata: {', '.join(f.name for f in gia)})"
 
