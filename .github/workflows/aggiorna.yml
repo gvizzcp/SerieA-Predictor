@@ -5,7 +5,7 @@ name: Aggiorna previsione
 
 on:
   schedule:
-    - cron: "13 6 * * *"   # ogni giorno alle 06:13 UTC (ci sono anche giornate infrasettimanali)
+    - cron: "13 17 * * 2"   # ogni martedì alle 17:13 UTC (massimo 2 download a settimana: regola di football-data.co.uk)
   workflow_dispatch:         # lancio a mano: Actions -> Aggiorna previsione -> Run workflow
 
 permissions:
